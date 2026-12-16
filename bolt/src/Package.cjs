@@ -116,11 +116,11 @@ class Package {
     if (mediaType.startsWith(`${prefix}erofs`)) {
       execv('fsck.erofs', ['--preserve-perms', layerPath, `--extract=${outDir}`]);
     } else if (mediaType === `${prefix}tar`) {
-      execv('tar', ['xf', layerPath, '-C', outDir]);
+      execv('tar', ['xpf', layerPath, '-C', outDir]);
     } else if (mediaType === `${prefix}tar+gzip`) {
-      execv('tar', ['xzf', layerPath, '-C', outDir]);
+      execv('tar', ['xpzf', layerPath, '-C', outDir]);
     } else if (mediaType === `${prefix}zip`) {
-      execv('unzip', ['-o', '-q', layerPath, '-d', outDir]);
+      execv('unzip', ['-K', '-o', '-q', layerPath, '-d', outDir]);
     } else {
       throw new Error(`Not supported layer type: ${mediaType}`);
     }

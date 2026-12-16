@@ -204,7 +204,7 @@ async function makeCommand(packageAlias, workDir, options) {
     if (packages.length || exclude.length) {
       const packageRootfsArchive = contentFile;
       mkdirSync(packageRootfsDir, { recursive: true });
-      exec(`tar xf ${packageRootfsArchive} -C ${packageRootfsDir}`);
+      execv('tar', ['xpf', packageRootfsArchive, '-C', packageRootfsDir]);
 
       const packageBuilder = new PackageBuilder(`${workDir}/${packageConfig.getFullName()}`);
 
