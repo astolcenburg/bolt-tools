@@ -17,13 +17,47 @@
  * limitations under the License.
 */
 
-const { lstatSync, readFileSync } = require('node:fs');
-const { join } = require('node:path');
-const { exec, execv, removeUnder, resolveUnder, touchUnder } = require('./utils.cjs');
+const { lstatSync, readFileSync, mkdirSync, writeFileSync, openSync, closeSync } = require('node:fs');
+const { join, dirname, posix } = require('node:path');
+const config = require('./config.cjs');
+const { exec, execv, removeUnder, resolveUnder, touchUnder, isUnder } = require('./utils.cjs');
 
 const SYNC_FLAGS = ['-rlpgoDX'];
 
 class PackageBuilder {
+  static appendGuarantees(archive, guarantees, workDir) {
+    const stageDir = join(workDir, 'guarantees');
+    const file = join(stageDir, config.PACKAGE_GUARANTEES_PATH);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, guarantees.toText());
+
+    const tarFile = join(workDir, 'content-with-guarantees.tar');
+    const fd = openSync(tarFile, 'w');
+    try {
+      execv('gzip', ['-dcf', archive], { stdio: ['ignore', fd, 'pipe'] });
+    } finally {
+      closeSync(fd);
+    }
+    const boltDirectory = config.PACKAGE_BOLT_DIRECTORY;
+    const names = execv('tar', ['-tf', tarFile], { maxBuffer: Infinity }).split('\n');
+    const paths = new Set(names.map(name => posix.normalize(`/${name}/`).slice(1, -1)));
+    if ([...paths].some(path => isUnder(path, boltDirectory))) {
+      throw new Error(`${archive} contains ${boltDirectory}, which is reserved for bolt. ` +
+        'Remove it from the content: bolt make adds the guarantees file there.');
+    }
+    const directories = [];
+    for (let directory = boltDirectory; directory !== '.'; directory = dirname(directory)) {
+      if (!paths.has(directory)) {
+        directories.unshift(directory);
+      }
+    }
+    const entryOptions = ['--owner=0', '--group=0', '--numeric-owner', '--mtime=@0', '-C', stageDir];
+    execv('tar', ['rf', tarFile, ...entryOptions, '--mode=0755', '--no-recursion', ...directories]);
+    execv('tar', ['rf', tarFile, ...entryOptions, '--mode=0644', config.PACKAGE_GUARANTEES_PATH]);
+    execv('gzip', ['-n', tarFile]);
+    return `${tarFile}.gz`;
+  }
+
   constructor(workDir) {
     this.workDir = workDir;
     exec(`umoci init --layout ${this.workDir}/oci`);

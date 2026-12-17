@@ -20,6 +20,7 @@
 const { statSync, readFileSync } = require('node:fs');
 const { resolve, isAbsolute, dirname, join } = require('path');
 const { PackageConfig } = require('./PackageConfig.cjs');
+const { BoltConfig } = require('./BoltConfig.cjs');
 
 const PACKAGE_CONFIGS_DIR = "package-configs";
 const MAX_DEPTH = 100;
@@ -38,11 +39,11 @@ class PackageConfigStore {
 
   static parsePotentialBoltConfig(path) {
     if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
-      const boltConfig = JSON.parse(readFileSync(path));
-      if (!boltConfig.config) {
+      const boltConfig = new BoltConfig(JSON.parse(readFileSync(path)), resolve(path));
+      if (!boltConfig.getPackageConfigPath()) {
         throw new Error(`Bolt config ${path} is missing the required "config" field!`);
       }
-      let packageConfigPath = boltConfig.config;
+      let packageConfigPath = boltConfig.getPackageConfigPath();
       if (!isAbsolute(packageConfigPath)) {
         packageConfigPath = resolve(dirname(path), packageConfigPath);
       }

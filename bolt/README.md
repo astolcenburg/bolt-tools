@@ -39,6 +39,8 @@ Usage:
                                        [--sbom[=full|with-gpl-sources|optimized]] [--no-sstate]
                                        [--release] [--key=<key.pem>] [--cert=<cert.pem>]
       Build a bolt package using <target>.bolt.json, or the given .bolt.json file
+      When the .bolt.json file names a compatibility guarantees file, the file is checked against
+      the package and embedded in it. A package that fails is removed.
       --install           Also installs the package into the Local Package Store
       --force-install     Installs the package, overwriting any existing package with the same name
       --sbom[=MODE]       Generate SPDX SBOM (bitbake targets only). MODE is one of:
@@ -173,6 +175,8 @@ The [docs/global-configuration.md](docs/global-configuration.md) file describes 
 configuration file (`~/.bolt/config.json`).
 The [docs/package-signing.md](docs/package-signing.md) file describes how packages are signed
 using the `--key` and `--cert` options.
+The [docs/compatibility.md](docs/compatibility.md) file describes the compatibility guarantees
+of a package.
 
 ## Global Configuration
 

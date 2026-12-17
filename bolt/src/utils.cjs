@@ -19,7 +19,7 @@
 
 const { renameSync, copyFileSync, linkSync, unlinkSync, mkdtempSync, statSync, lstatSync, rmSync, realpathSync, lutimesSync, readdirSync } = require('node:fs');
 const { join, dirname, basename, isAbsolute, resolve, relative, sep } = require('node:path');
-const { execSync, execFileSync } = require('node:child_process');
+const { execSync, execFileSync, spawnSync } = require('node:child_process');
 const config = require('./config.cjs');
 
 function runSync(params, run) {
@@ -107,6 +107,18 @@ function makeWorkDir() {
   return mkdtempSync(join(process.cwd(), 'tmp-'));
 }
 
+function removeWorkDir(workDir) {
+  try {
+    rmSync(workDir, { recursive: true, force: true });
+  } catch {
+    // Node 16 does not throw when it cannot remove the directory, so the check below catches that case.
+  }
+  if (statSync(workDir, { throwIfNoEntry: false })) {
+    spawnSync('chmod', ['-R', 'u+rwX', workDir]);
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
 function resolvePath(resolveDir, path) {
   return isAbsolute(path) ? path : resolve(resolveDir, path);
 }
@@ -162,6 +174,19 @@ function touchUnder(baseDir, relPath) {
   return false;
 }
 
+function isUnder(path, directory) {
+  return path === directory || path.startsWith(directory + '/');
+}
+
+function throwIfAny(messages, title, noun) {
+  if (messages.length) {
+    throw new Error(
+      `${title} (${messages.length} ${noun}${messages.length === 1 ? '' : 's'}):\n` +
+      messages.map(message => `  ${message}`).join('\n')
+    );
+  }
+}
+
 exports.exec = exec;
 exports.execv = execv;
 exports.execNoOutput = execNoOutput;
@@ -169,8 +194,11 @@ exports.moveSync = moveSync;
 exports.linkOrCopySync = linkOrCopySync;
 exports.printError = printError;
 exports.makeWorkDir = makeWorkDir;
+exports.removeWorkDir = removeWorkDir;
 exports.resolvePath = resolvePath;
 exports.assertFile = assertFile;
 exports.removeUnder = removeUnder;
 exports.resolveUnder = resolveUnder;
 exports.touchUnder = touchUnder;
+exports.isUnder = isUnder;
+exports.throwIfAny = throwIfAny;

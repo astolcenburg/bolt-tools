@@ -20,7 +20,7 @@
 const { statSync, rmSync, readFileSync, mkdirSync, readdirSync, writeFileSync } = require('node:fs');
 const { dirname, basename, isAbsolute } = require('node:path');
 const { assert } = require('node:console');
-const { exec, execv, makeWorkDir, linkOrCopySync } = require('./utils.cjs');
+const { exec, execv, makeWorkDir, removeWorkDir, linkOrCopySync } = require('./utils.cjs');
 const { pack } = require('./pack.cjs');
 const { commonOptions } = require('./commonOptions.cjs');
 const { extract } = require('./extract.cjs');
@@ -91,15 +91,15 @@ function writeSbomConf(workDir, mode) {
   return path;
 }
 
-function bitbakeMakeOCIImage(config, options, workDir) {
+function bitbakeMakeOCIImage(image, options, workDir) {
   detectBitbakeEnvironment();
   const noSstate = options.noSstate ? ' --no-setscene' : '';
   const postread = options.sbom ? ` -R "${writeSbomConf(workDir, options.sbom)}"` : '';
-  exec(`bitbake${noSstate}${postread} ${config.image}`, { stdio: 'inherit' });
-  const defaultImage = `${process.env.BUILDDIR}/tmp-glibc/deploy/images/arm/${config.image}.tar`;
+  exec(`bitbake${noSstate}${postread} ${image}`, { stdio: 'inherit' });
+  const defaultImage = `${process.env.BUILDDIR}/tmp-glibc/deploy/images/arm/${image}.tar`;
   const result = validateFilePath(defaultImage) ??
-    validateFilePath(`${process.env.BUILDDIR}/tmp-glibc/deploy/images/arm64/${config.image}.tar`) ??
-    validateFilePath(`${process.env.BUILDDIR}/tmp-glibc/deploy/images/amd64/${config.image}.tar`);
+    validateFilePath(`${process.env.BUILDDIR}/tmp-glibc/deploy/images/arm64/${image}.tar`) ??
+    validateFilePath(`${process.env.BUILDDIR}/tmp-glibc/deploy/images/amd64/${image}.tar`);
 
   if (result) {
     return result;
@@ -113,7 +113,7 @@ async function make(packageAlias, options) {
   try {
     await makeCommand(packageAlias, workDir, options);
   } finally {
-    rmSync(workDir, { recursive: true, force: true });
+    removeWorkDir(workDir);
   }
 }
 
@@ -147,6 +147,8 @@ async function makeCommand(packageAlias, workDir, options) {
   const packageConfigBuilder = new PackageConfigBuilder(packageConfig);
   packageConfigBuilder.resolveAutoValues(packageConfigStore.getPath());
   packageConfigBuilder.updateVersionNameIfNotSpecified(packageConfigStore.getPath());
+  const guarantees = packageBoltConfig.getGuarantees();
+
   const searchedStoreDirs = [];
   const packageStore = PackageStore.find(workDir, searchedStoreDirs);
 
@@ -157,11 +159,11 @@ async function makeCommand(packageAlias, workDir, options) {
   let contentFile;
   let imageTarPath;
 
-  if (options.sbom && !packageBoltConfig?.bitbake?.image) {
+  if (options.sbom && !packageBoltConfig.getBitbakeImage()) {
     throw new Error(`--sbom is only supported for bitbake targets`);
   }
 
-  if (options.noSstate && !packageBoltConfig?.bitbake?.image) {
+  if (options.noSstate && !packageBoltConfig.getBitbakeImage()) {
     throw new Error(`--no-sstate is only supported for bitbake targets`);
   }
 
@@ -173,10 +175,10 @@ async function makeCommand(packageAlias, workDir, options) {
     }
   }
 
-  if (packageBoltConfig?.bitbake?.image) {
+  if (packageBoltConfig.getBitbakeImage()) {
     const packageRootfsDir = `${workDir}/${packageConfig.getFullName()}-rootfs`;
     const packageLayerArchive = `${workDir}/${packageConfig.getFullName()}-layer.tgz`;
-    const exclude = packageBoltConfig.bitbake.exclude ?? [];
+    const exclude = packageBoltConfig.getBitbakeExclude();
     validateExclude(exclude);
     const packages = PackageDependencyResolver.getDependencies(
       packageConfig.getFullName(),
@@ -195,7 +197,7 @@ async function makeCommand(packageAlias, workDir, options) {
     }
 
     contentFile = packageRootfsDir + ".tgz";
-    imageTarPath = bitbakeMakeOCIImage(packageBoltConfig.bitbake, options, workDir);
+    imageTarPath = bitbakeMakeOCIImage(packageBoltConfig.getBitbakeImage(), options, workDir);
     const platform = PackageConfig.makePlatformConfigFromOCIImageConfig(
       extract(imageTarPath, contentFile, { returnConfig: true })
     );
@@ -222,16 +224,16 @@ async function makeCommand(packageAlias, workDir, options) {
       packageBuilder.finish(packageLayerArchive);
       contentFile = packageLayerArchive;
     }
-  } else if (packageBoltConfig?.direct?.archive) {
-    if (packageBoltConfig.direct.script) {
-      const scriptPath = packageConfigStore.resolveRelativePath(packageBoltConfig.direct.script);
+  } else if (packageBoltConfig.getDirectArchive()) {
+    if (packageBoltConfig.getDirectScript()) {
+      const scriptPath = packageConfigStore.resolveRelativePath(packageBoltConfig.getDirectScript());
       execv(scriptPath, [], { cwd: dirname(scriptPath), stdio: 'inherit' });
     }
-    contentFile = packageConfigStore.resolveRelativePath(packageBoltConfig.direct.archive);
+    contentFile = packageConfigStore.resolveRelativePath(packageBoltConfig.getDirectArchive());
     if (!statSync(contentFile, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`Archive not found: ${contentFile}`);
     }
-  } else if (packageBoltConfig?.direct?.empty) {
+  } else if (packageBoltConfig.isDirectEmpty()) {
     contentFile = workDir + '/empty.tgz';
     exec(`tar czf ${contentFile} --files-from /dev/null`);
   }
@@ -240,8 +242,12 @@ async function makeCommand(packageAlias, workDir, options) {
     const packageConfigPath = `${workDir}/${packageConfig.getFullName()}.json`;
     packageConfigBuilder.store(packageConfigPath);
 
+    if (guarantees) {
+      contentFile = PackageBuilder.appendGuarantees(contentFile, guarantees, workDir);
+    }
+
     if (options.sbom) {
-      const imageName = packageBoltConfig.bitbake.image;
+      const imageName = packageBoltConfig.getBitbakeImage();
       const imageDir = dirname(imageTarPath);
       const machine = basename(imageDir);
       const deployDir = dirname(dirname(imageDir));
@@ -287,8 +293,21 @@ async function makeCommand(packageAlias, workDir, options) {
 
     pack(packageConfigPath, contentFile, options);
 
+    const packageFileName = Package.makeFileName(packageConfig.getFullName());
+
+    if (guarantees) {
+      try {
+        const builtPkg = Package.open(packageFileName, `${workDir}/built`);
+        builtPkg.validateGuarantees();
+        console.log(`Guarantees check passed: the guarantees file fits ${builtPkg.getDisplayName()}.`);
+      } catch (e) {
+        rmSync(packageFileName, { force: true });
+        console.log(`Removed ${packageFileName}`);
+        throw e;
+      }
+    }
+
     if (options.install) {
-      const packageFileName = Package.makeFileName(packageConfig.getFullName());
       try {
         linkOrCopySync(packageFileName, packageStore.getPath() + '/' + packageFileName, options.overwrite);
       } catch (err) {

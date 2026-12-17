@@ -20,6 +20,7 @@ bolt make <target|target.bolt.json> [--install] [--force-install]
 - The bolt package is named `<id>+<version>.bolt`, where [id](https://github.com/rdkcentral/oci-package-spec/blob/main/metadata.md#id) and
 [version](https://github.com/rdkcentral/oci-package-spec/blob/main/metadata.md#version) are extracted from the package config file.
 - The `version` and dependency versions may be set to `"auto"` to derive them from git. See [Automatic Versioning](#automatic-versioning).
+- When the `bolt.json` file names a guarantees file, the file is checked against the package and embedded in it. See [Compatibility Guarantees](compatibility.md).
 
 ## Options
 
@@ -46,6 +47,9 @@ Each `bolt.json` file defines how a package is built.
 Required properties:
 - `config` - path to the [package config](https://github.com/rdkcentral/oci-package-spec/blob/main/metadata.md) file (relative to the `bolt.json` file).
 - Exactly one build instruction property: [`direct`](#direct) or [`bitbake`](#bitbake).
+
+Optional properties:
+- [`compatibility`](#compatibility) - enables the compatibility check.
 
 Example:
 ```
@@ -135,6 +139,19 @@ The `direct` property supports two modes:
 - Paths must be relative and stay inside the rootfs (no leading `/`, no `..`); invalid entries fail the build.
 - Only this package's own content is filtered; files provided by [dependencies](#dependency-handling)
   are not affected.
+
+## Compatibility
+
+```
+  "compatibility": {
+    "guarantees": "myapp.guarantees.json"
+  }
+```
+
+- `guarantees` names the guarantees file, relative to the bolt.json file. It enables the check.
+- The guarantees file is embedded in the package. After the package is built, the file is checked
+  against it. A package that fails is removed.
+- See [Compatibility Guarantees](compatibility.md) for the file format.
 
 ## Automatic Versioning
 

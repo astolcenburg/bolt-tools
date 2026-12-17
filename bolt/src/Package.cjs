@@ -17,9 +17,11 @@
  * limitations under the License.
 */
 
-const { statSync, readFileSync, existsSync, mkdirSync } = require('node:fs');
-const { execv } = require('./utils.cjs');
+const { statSync, realpathSync, readFileSync, existsSync, mkdirSync } = require('node:fs');
+const { execv, throwIfAny } = require('./utils.cjs');
 const { PackageConfig } = require('./PackageConfig.cjs');
+const { Guarantees } = require('./Guarantees.cjs');
+const { FileTree } = require('./FileTree.cjs');
 const config = require('./config.cjs');
 const path = require('node:path');
 
@@ -32,6 +34,15 @@ class Package {
     } else {
       return null;
     }
+  }
+
+  static open(path, workDir) {
+    mkdirSync(workDir, { recursive: true });
+    const pkg = Package.fromPath(path, workDir);
+    if (!pkg) {
+      throw new Error(`Package not found: ${path}`);
+    }
+    return pkg;
   }
 
   static fromPathAndFullName(path, fullName, workDir) {
@@ -316,6 +327,58 @@ class Package {
       this.layerDir = layerDir;
     }
     return this.layerDir;
+  }
+
+  getContentDir() {
+    return this.getContentLayer() ? this.getLayerDir() : null;
+  }
+
+  getTree() {
+    if (!this.tree) {
+      const contentDir = this.getContentDir();
+      this.tree = contentDir ? FileTree.read(contentDir) : new FileTree();
+    }
+    return this.tree;
+  }
+
+  getGuaranteesPath() {
+    const contentDir = this.getContentDir();
+    const guaranteesPath = contentDir && path.join(contentDir, config.PACKAGE_GUARANTEES_PATH);
+    if (!guaranteesPath || !existsSync(guaranteesPath)) {
+      return null;
+    }
+    if (realpathSync(guaranteesPath) !== path.join(realpathSync(contentDir), config.PACKAGE_GUARANTEES_PATH) ||
+        !statSync(guaranteesPath).isFile()) {
+      throw new Error(`${this.getDisplayName()}: the embedded ${config.PACKAGE_GUARANTEES_PATH} ` +
+        'must be a regular file, and no part of its path may be a symlink');
+    }
+    return guaranteesPath;
+  }
+
+  getGuarantees() {
+    if (!this.guarantees) {
+      const guaranteesPath = this.getGuaranteesPath();
+      try {
+        this.guarantees = guaranteesPath && Guarantees.fromFile(guaranteesPath);
+      } catch (e) {
+        throw new Error(`${this.getDisplayName()} embeds a guarantees file that cannot be read: ${e.message}`);
+      }
+    }
+    return this.guarantees;
+  }
+
+  validateGuarantees() {
+    const guarantees = this.getGuarantees();
+    if (!guarantees) {
+      throw new Error(`${this.getDisplayName()} does not embed ${config.PACKAGE_GUARANTEES_PATH}`);
+    }
+    throwIfAny(guarantees.getProblemsWith(this.getTree()),
+      `The guarantees file does not fit ${this.getDisplayName()}`, 'problem');
+  }
+
+  getDisplayName() {
+    const name = this.getFullName();
+    return this.isReleaseVersion() ? name : `${name} (${this.getVersionName()})`;
   }
 }
 

@@ -43,3 +43,5 @@ exports.APP_MANAGER_CALLSIGN = "org.rdk.AppManager";
 exports.STDOUT_TARGET = "-";
 exports.TEMP_FILE_SUFFIX = "~";
 exports.CONTENT_LAYER_MEDIA_TYPE_PREFIX = "application/vnd.rdk.package.content.layer.v1.";
+exports.PACKAGE_BOLT_DIRECTORY = "usr/share/bolt";
+exports.PACKAGE_GUARANTEES_PATH = `${exports.PACKAGE_BOLT_DIRECTORY}/guarantees.json`;
