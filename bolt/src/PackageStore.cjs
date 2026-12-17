@@ -20,6 +20,7 @@
 const { statSync } = require('node:fs');
 const { resolve } = require('path');
 const { Package } = require('./Package.cjs');
+const { PackageConfig } = require('./PackageConfig.cjs');
 
 const PACKAGE_STORE_DIR = 'bolts';
 const MAX_DEPTH = 100;
@@ -65,6 +66,29 @@ class PackageStore {
 
   getPath() {
     return this.path;
+  }
+
+  getBaselinePackage(id, version, packageStoreURL) {
+    const fullName = PackageConfig.makeFullName(id, version);
+    const pkg = this.getPackage(fullName);
+    if (!pkg) {
+      throw new Error(
+        `Baseline package ${fullName} not found in ${this.path}.` +
+        (packageStoreURL ? ` Fetch it with "bolt fetch ${fullName}".` : '')
+      );
+    }
+    const replaceHint = packageStoreURL ? ` Get the release with "bolt fetch ${fullName} --force".` : '';
+    if (pkg.getFullName() !== fullName) {
+      throw new Error(
+        `Baseline package file ${fullName}.bolt in ${this.path} contains ${pkg.getFullName()}.${replaceHint}`
+      );
+    }
+    if (!pkg.isReleaseVersion()) {
+      throw new Error(
+        `Baseline package ${fullName} is not a release build (version name ${pkg.getVersionName()}).${replaceHint}`
+      );
+    }
+    return pkg;
   }
 }
 

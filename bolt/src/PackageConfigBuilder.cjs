@@ -20,6 +20,7 @@
 const { writeFileSync } = require('node:fs');
 const { exec } = require('./utils.cjs');
 const { PackageConfig } = require('./PackageConfig.cjs');
+const { Version } = require('./Version.cjs');
 
 const RELEASE_BRANCH_PREFIX = 'release/';
 
@@ -28,10 +29,14 @@ function autoVersion(repoPath) {
   if (branch.startsWith(RELEASE_BRANCH_PREFIX) && branch.length > RELEASE_BRANCH_PREFIX.length) {
     return branch.slice(RELEASE_BRANCH_PREFIX.length);
   }
-  return exec('git describe --tags --abbrev=0 2>/dev/null || true', { cwd: repoPath }).trim() || '0.0.1';
+  return PackageConfigBuilder.getLastTag(repoPath) ?? '0.0.1';
 }
 
 class PackageConfigBuilder {
+  static getLastTag(repoPath) {
+    return exec('git describe --tags --abbrev=0 2>/dev/null || true', { cwd: repoPath }).trim() || null;
+  }
+
   constructor(baseConfig) {
     this.data = baseConfig.data;
     this.originalVersionName = this.data.versionName;
@@ -138,6 +143,19 @@ class PackageConfigBuilder {
     }
 
     return this;
+  }
+
+  findBaseline(repoPath) {
+    if (this.versionName === this.data.version) {
+      return { reason: 'the repository is in a release state' };
+    }
+    const tag = PackageConfigBuilder.getLastTag(repoPath);
+    const lastRelease = Version.parse(tag);
+    if (!lastRelease) {
+      return { reason: tag ? `the last tag ${tag} does not follow semver` : 'no tag found' };
+    }
+    const version = lastRelease.getBaselineVersionFor(this.data.version);
+    return version ? { version } : { reason: `${this.data.version} starts a new range after ${tag}` };
   }
 
   create() {

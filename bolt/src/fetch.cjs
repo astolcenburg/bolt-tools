@@ -28,6 +28,7 @@ const { spawnSync } = require('node:child_process');
 const { Package } = require('./Package.cjs');
 const { PackageStore } = require('./PackageStore.cjs');
 const { GLOBAL_CONFIG_PATH } = require('./config.cjs');
+const { commonOptions } = require('./commonOptions.cjs');
 const fetchBasic = require('./fetch-basic.cjs');
 const fetchRdk = require('./fetch-rdk.cjs');
 
@@ -259,9 +260,7 @@ async function fetch(packageName, options) {
 exports.fetch = fetch;
 
 exports.fetchOptions = {
-  packageStoreURL(params, result) {
-    return !!(result.packageStoreURL = params.options.packageStoreURL);
-  },
+  packageStoreURL: commonOptions.packageStoreURL,
 
   packageStoreType(params, result) {
     return !!(result.packageStoreType = params.options.packageStoreType);

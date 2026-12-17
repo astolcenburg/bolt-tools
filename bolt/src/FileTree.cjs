@@ -17,13 +17,16 @@
  * limitations under the License.
 */
 
-const { readdirSync, lstatSync, chmodSync } = require('node:fs');
+const { readdirSync, lstatSync, chmodSync, readlinkSync } = require('node:fs');
 const { dirname } = require('node:path');
 const config = require('./config.cjs');
 const { isUnder } = require('./utils.cjs');
+const { hashFile } = require('./tools/sha256.cjs');
 
 const MODE_MASK = 0o7777;
-const READ_AND_SEARCH = 0o500;
+const OWNER_READ = 0o400;
+const OWNER_SEARCH = 0o100;
+const READ_AND_SEARCH = OWNER_READ | OWNER_SEARCH;
 
 function getPathText(bytes) {
   const text = bytes.toString();
@@ -34,32 +37,79 @@ function getPathText(bytes) {
 }
 
 class FileNode {
-  static fromDisk(absolutePath) {
+  static fromDisk(absolutePath, path) {
     const stat = lstatSync(absolutePath);
     const mode = stat.mode & MODE_MASK;
     if (stat.isSymbolicLink()) {
-      return new FileNode('symlink', mode);
+      const target = readlinkSync(absolutePath, { encoding: 'buffer' });
+      return new FileNode('symlink', mode, { target });
     }
     if (stat.isDirectory()) {
       return new FileNode('directory', mode);
     }
     if (stat.isFile()) {
-      return new FileNode('file', mode);
+      return new FileNode('file', mode, { size: stat.size, absolutePath });
     }
-    return new FileNode('special', mode);
+    throw new Error(`Special files are not supported: ${FileTree.getText(path)}`);
   }
 
-  constructor(type, mode) {
+  constructor(type, mode, { target, size, absolutePath } = {}) {
     this.type = type;
     this.mode = mode;
+    this.target = target;
+    this.size = size;
+    this.absolutePath = absolutePath;
+    this.digest = null;
   }
 
   isDirectory() {
     return this.type === 'directory';
   }
+
+  getHash() {
+    this.digest ??= hashFile(this.absolutePath);
+    return this.digest;
+  }
+
+  readHash() {
+    const unreadable = (this.mode & OWNER_READ) === 0;
+    if (unreadable) {
+      chmodSync(this.absolutePath, this.mode | OWNER_READ);
+    }
+    try {
+      return this.getHash();
+    } finally {
+      if (unreadable) {
+        chmodSync(this.absolutePath, this.mode);
+      }
+    }
+  }
+
+  describeChange(other) {
+    if (this.type !== other.type) {
+      return `${this.type} became ${other.type}`;
+    }
+    if (this.mode !== other.mode) {
+      return `mode ${this.mode.toString(8)} became ${other.mode.toString(8)}`;
+    }
+    if (this.type === 'symlink' && !this.target.equals(other.target)) {
+      return `symlink target ${getPathText(this.target)} became ${getPathText(other.target)}`;
+    }
+    if (this.type === 'file' && this.size !== other.size) {
+      return `size ${this.size} became ${other.size}`;
+    }
+    if (this.type === 'file' && this.getHash() !== other.getHash()) {
+      return 'content changed';
+    }
+    return null;
+  }
 }
 
 class FileTree {
+  static getText(path) {
+    return path.split('/').map(name => getPathText(Buffer.from(name, 'latin1'))).join('/');
+  }
+
   static read(rootDir) {
     const tree = new FileTree();
     tree.readDirectory(Buffer.from(rootDir), '');
@@ -71,23 +121,30 @@ class FileTree {
     this.nodes = new Map();
   }
 
-  readDirectory(directory, relative) {
+  readDirectory(directory, relative, reachable = true) {
     const mode = lstatSync(directory).mode & MODE_MASK;
     const locked = (mode & READ_AND_SEARCH) !== READ_AND_SEARCH;
+    const reachableInside = reachable && (mode & OWNER_SEARCH) !== 0;
     if (locked) {
       chmodSync(directory, mode | READ_AND_SEARCH);
     }
     try {
+      const names = new Set();
       for (const name of readdirSync(directory, { encoding: 'buffer' })) {
         const absolutePath = Buffer.concat([directory, Buffer.from('/'), name]);
-        const path = relative ? `${relative}/${getPathText(name)}` : getPathText(name);
-        if (this.nodes.has(path)) {
-          throw new Error(`Two file names read as the same path: ${path}`);
+        const path = relative ? `${relative}/${name.toString('latin1')}` : name.toString('latin1');
+        const text = getPathText(name);
+        if (names.has(text)) {
+          throw new Error(`Two file names read as the same path: ${FileTree.getText(path)}`);
         }
-        const node = FileNode.fromDisk(absolutePath);
+        names.add(text);
+        const node = FileNode.fromDisk(absolutePath, path);
+        if (node.type === 'file' && !(reachableInside && (node.mode & OWNER_READ))) {
+          node.readHash();
+        }
         this.nodes.set(path, node);
         if (node.isDirectory()) {
-          this.readDirectory(absolutePath, path);
+          this.readDirectory(absolutePath, path, reachableInside);
         }
       }
     } finally {
@@ -108,6 +165,10 @@ class FileTree {
         this.nodes.delete(parent);
       }
     }
+  }
+
+  get(path) {
+    return this.nodes.get(path);
   }
 
   getPaths() {

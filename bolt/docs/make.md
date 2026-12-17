@@ -20,7 +20,8 @@ bolt make <target|target.bolt.json> [--install] [--force-install]
 - The bolt package is named `<id>+<version>.bolt`, where [id](https://github.com/rdkcentral/oci-package-spec/blob/main/metadata.md#id) and
 [version](https://github.com/rdkcentral/oci-package-spec/blob/main/metadata.md#version) are extracted from the package config file.
 - The `version` and dependency versions may be set to `"auto"` to derive them from git. See [Automatic Versioning](#automatic-versioning).
-- When the `bolt.json` file names a guarantees file, the file is checked against the package and embedded in it. See [Compatibility Guarantees](compatibility.md).
+- When the `bolt.json` file names a guarantees file, the file is checked against the package and embedded in it. A development build is also checked against the release it is based on. See [Compatibility Guarantees](compatibility.md).
+- A package may contain only files, directories and symlinks. Special files, such as FIFOs, sockets or device files, cannot be delivered inside a package.
 
 ## Options
 
@@ -150,8 +151,9 @@ The `direct` property supports two modes:
 
 - `guarantees` names the guarantees file, relative to the bolt.json file. It enables the check.
 - The guarantees file is embedded in the package. After the package is built, the file is checked
-  against it. A package that fails is removed.
-- See [Compatibility Guarantees](compatibility.md) for the file format.
+  against it. A development build is also compared with the release it is based on, taken from the
+  [local package store](#local-package-store). A package that fails is removed.
+- See [Compatibility Guarantees](compatibility.md) for the file format and the rules.
 
 ## Automatic Versioning
 

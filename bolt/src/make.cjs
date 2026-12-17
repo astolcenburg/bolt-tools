@@ -17,7 +17,7 @@
  * limitations under the License.
 */
 
-const { statSync, rmSync, readFileSync, mkdirSync, readdirSync, writeFileSync } = require('node:fs');
+const { statSync, rmSync, readFileSync, mkdirSync, readdirSync, writeFileSync, realpathSync } = require('node:fs');
 const { dirname, basename, isAbsolute } = require('node:path');
 const { assert } = require('node:console');
 const { exec, execv, makeWorkDir, removeWorkDir, linkOrCopySync } = require('./utils.cjs');
@@ -31,6 +31,7 @@ const { PackageBuilder } = require('./PackageBuilder.cjs');
 const { PackageDependencyResolver } = require('./PackageDependencyResolver.cjs');
 const { PackageConfig } = require('./PackageConfig.cjs');
 const { PackageConfigBuilder } = require('./PackageConfigBuilder.cjs');
+const { BackwardCompatibilityCheck } = require('./BackwardCompatibilityCheck.cjs');
 
 class PackageProvider {
   constructor(packageStore, configStore) {
@@ -148,12 +149,25 @@ async function makeCommand(packageAlias, workDir, options) {
   packageConfigBuilder.resolveAutoValues(packageConfigStore.getPath());
   packageConfigBuilder.updateVersionNameIfNotSpecified(packageConfigStore.getPath());
   const guarantees = packageBoltConfig.getGuarantees();
+  const baseline = guarantees ? packageConfigBuilder.findBaseline(packageConfigStore.getPath()) : {};
 
   const searchedStoreDirs = [];
   const packageStore = PackageStore.find(workDir, searchedStoreDirs);
 
-  if (options.install && !packageStore) {
-    throw new Error(`Could not find the local package store. Searched in:\n${searchedStoreDirs.join('\n')}`);
+  if ((options.install || baseline.version) && !packageStore) {
+    const purpose = baseline.version
+      ? ` It must hold the baseline ${PackageConfig.makeFullName(packageConfig.getId(), baseline.version)}.`
+      : '';
+    throw new Error(`Could not find the local package store.${purpose} Searched in:\n${searchedStoreDirs.join('\n')}`);
+  }
+
+  const baselinePkg = baseline.version
+    ? packageStore.getBaselinePackage(packageConfig.getId(), baseline.version, options.packageStoreURL)
+    : null;
+  if (baselinePkg && realpathSync('.') === realpathSync(packageStore.getPath()) &&
+      basename(baselinePkg.getPath()) === Package.makeFileName(packageConfig.getFullName())) {
+    throw new Error(`The new package would replace the baseline ${baselinePkg.getPath()}. ` +
+      'Run bolt make outside the local package store.');
   }
 
   let contentFile;
@@ -300,6 +314,11 @@ async function makeCommand(packageAlias, workDir, options) {
         const builtPkg = Package.open(packageFileName, `${workDir}/built`);
         builtPkg.validateGuarantees();
         console.log(`Guarantees check passed: the guarantees file fits ${builtPkg.getDisplayName()}.`);
+        if (baselinePkg) {
+          new BackwardCompatibilityCheck(baselinePkg, builtPkg).run();
+        } else {
+          console.log(`Compatibility check skipped: ${baseline.reason}.`);
+        }
       } catch (e) {
         rmSync(packageFileName, { force: true });
         console.log(`Removed ${packageFileName}`);
@@ -329,6 +348,7 @@ exports.make = make;
 exports.makeOptions = {
   key: commonOptions.key,
   cert: commonOptions.cert,
+  packageStoreURL: commonOptions.packageStoreURL,
 
   install(params, result) {
     if (params.options.install === "") {

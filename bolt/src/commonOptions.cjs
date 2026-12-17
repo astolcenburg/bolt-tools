@@ -31,4 +31,8 @@ exports.commonOptions = {
     result.cert = params.options.cert;
     return !!result.cert;
   },
+
+  packageStoreURL(params, result) {
+    return !!(result.packageStoreURL = params.options.packageStoreURL);
+  },
 };

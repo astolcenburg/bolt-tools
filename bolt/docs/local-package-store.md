@@ -7,8 +7,9 @@ manually.
 
 It is used by:
 
-- `bolt make` — to resolve [package dependencies](make.md#dependency-handling) and to install
-  built packages when `--install` or `--force-install` is used.
+- `bolt make` — to resolve [package dependencies](make.md#dependency-handling), to find the
+  package a build is [checked against](compatibility.md#which-package-is-checked), and to
+  install built packages when `--install` or `--force-install` is used.
 - `bolt fetch` — to [download packages](fetch.md) from a remote package store server.
 - `bolt push` — to [locate packages by name](push.md#locating-the-package) when no file path is
   provided.

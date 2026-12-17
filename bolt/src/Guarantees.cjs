@@ -20,6 +20,7 @@
 const { statSync, readFileSync } = require('node:fs');
 const { dirname } = require('node:path');
 const { PathEntry } = require('./PathEntry.cjs');
+const { FileTree } = require('./FileTree.cjs');
 
 const CLASSES = ['stable', 'mutable', 'unstable'];
 const STRICTNESS = { stable: 2, mutable: 1, unstable: 0 };
@@ -27,6 +28,10 @@ const STRICTNESS = { stable: 2, mutable: 1, unstable: 0 };
 class Guarantees {
   static getStricter(a, b) {
     return STRICTNESS[a] >= STRICTNESS[b] ? a : b;
+  }
+
+  static isWeaker(cls, than) {
+    return STRICTNESS[cls] < STRICTNESS[than];
   }
 
   static fromFile(path) {
@@ -77,6 +82,17 @@ class Guarantees {
       lists[cls].map(text => ({ cls, entry: new PathEntry(text, `${source}: "${cls}"`) })));
   }
 
+  getClassOf(path) {
+    return this.classify(path).cls;
+  }
+
+  getEntryChanges(other) {
+    return CLASSES.flatMap(cls => [
+      ...other.lists[cls].filter(text => !this.lists[cls].includes(text)).map(text => `${cls} entry "${text}" added`),
+      ...this.lists[cls].filter(text => !other.lists[cls].includes(text)).map(text => `${cls} entry "${text}" removed`),
+    ]);
+  }
+
   classify(path) {
     const matched = this.entries.filter(({ entry }) => entry.matches(path));
     if (!matched.length) {
@@ -98,14 +114,15 @@ class Guarantees {
     const used = new Set();
     const ties = new Map();
     for (const path of tree.getPaths()) {
-      const { matched, tie } = this.classify(path);
+      const pathText = FileTree.getText(path);
+      const { matched, tie } = this.classify(pathText);
       matched.forEach(listed => used.add(listed));
       if (tie) {
         const [a, b] = tie;
         const text = `matched at the same depth by "${a.entry.text}" (${a.cls}) and "${b.entry.text}" (${b.cls})`;
         ties.set(path, text);
         if (ties.get(dirname(path)) !== text) {
-          problems.push(`${path}: ${text}`);
+          problems.push(`${pathText}: ${text}`);
         }
       }
     }

@@ -178,11 +178,12 @@ function isUnder(path, directory) {
   return path === directory || path.startsWith(directory + '/');
 }
 
-function throwIfAny(messages, title, noun) {
+function throwIfAny(messages, title, noun, hint = '') {
   if (messages.length) {
     throw new Error(
       `${title} (${messages.length} ${noun}${messages.length === 1 ? '' : 's'}):\n` +
-      messages.map(message => `  ${message}`).join('\n')
+      messages.map(message => `  ${message}`).join('\n') +
+      (hint ? `\n${hint}` : '')
     );
   }
 }
