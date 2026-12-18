@@ -149,11 +149,17 @@ function resolveUnder(baseDir, relPath) {
 
 function removeUnder(baseDir, relPath) {
   const realTarget = resolveUnder(baseDir, relPath);
-  if (realTarget && lstatSync(realTarget, { throwIfNoEntry: false })) {
-    rmSync(realTarget, { recursive: true, force: true });
-    return true;
+  const stat = realTarget && lstatSync(realTarget, { throwIfNoEntry: false });
+  if (!stat) {
+    return false;
   }
-  return false;
+  if (stat.isDirectory()) {
+    rmSync(realTarget, { recursive: true, force: true });
+  } else {
+    // rmSync silently keeps a dangling symlink on Node 23 and later
+    unlinkSync(realTarget);
+  }
+  return true;
 }
 
 function touchTree(target, now = new Date()) {
