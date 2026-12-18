@@ -35,12 +35,16 @@ function help() {
 Usage:
   bolt make <target|target.bolt.json> [--install] [--force-install]
                                        [--sbom[=full|with-gpl-sources|optimized]] [--no-sstate]
-                                       [--release] [--key=<key.pem>] [--cert=<cert.pem>]
+                                       [--release] [--no-range-dependency-check]
+                                       [--key=<key.pem>] [--cert=<cert.pem>]
       Build a bolt package using <target>.bolt.json, or the given .bolt.json file
       When the .bolt.json file names a compatibility guarantees file, the file is checked against
       the package and embedded in it. A development build is also checked for semver compatibility
       against the release it is based on, taken from the Local Package Store. A package that fails
       is removed.
+      For bitbake targets, dependency versions may be exact, or ranges such as ^1.2.3 or ~1.2.3.
+      For a range, the build uses the version the range names. That package must embed
+      compatibility guarantees, and the package is checked against it.
       --install           Also installs the package into the Local Package Store
       --force-install     Installs the package, overwriting any existing package with the same name
       --sbom[=MODE]       Generate SPDX SBOM (bitbake targets only). MODE is one of:
@@ -58,6 +62,8 @@ Usage:
       --no-sstate         Disable sstate cache restoration; forces a full rebuild (bitbake targets only)
       --release           Fail when the repository is not in a release state or any dependency
                           is not a release package version
+      --no-range-dependency-check
+                          Skip the range dependency check (bitbake targets only)
       --key=<key.pem>     Sign the package using the given private key (PEM format)
       --cert=<cert.pem>   Store the given certificate together with the signature (requires --key)
 

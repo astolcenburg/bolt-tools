@@ -58,6 +58,14 @@ class PackageBuilder {
     return `${tarFile}.gz`;
   }
 
+  static removeExcluded(rootfs, exclude) {
+    for (const path of exclude) {
+      if (!removeUnder(rootfs, path)) {
+        console.warn(`Excluded path not found, skipping: ${path}`);
+      }
+    }
+  }
+
   constructor(workDir) {
     this.workDir = workDir;
     exec(`umoci init --layout ${this.workDir}/oci`);
@@ -65,12 +73,7 @@ class PackageBuilder {
     this.initialized = false;
   }
 
-  merge(rootfs, override = [], exclude = []) {
-    for (const path of exclude) {
-      if (!removeUnder(rootfs, path)) {
-        console.warn(`Excluded path not found, skipping: ${path}`);
-      }
-    }
+  merge(rootfs, override = []) {
     if (this.initialized) {
       const touched = [];
       for (const path of override) {

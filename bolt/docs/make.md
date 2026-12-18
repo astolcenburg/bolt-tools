@@ -10,7 +10,8 @@ by using instructions defined in `bolt.json` configuration files.
 ```
 bolt make <target|target.bolt.json> [--install] [--force-install]
                                      [--sbom[=full|with-gpl-sources|optimized]] [--no-sstate]
-                                     [--release] [--key=<key.pem>] [--cert=<cert.pem>]
+                                     [--release] [--no-range-dependency-check]
+                                     [--key=<key.pem>] [--cert=<cert.pem>]
 ```
 
 - `<target>` corresponds to a file named `<target>.bolt.json`. Example: `bolt make myapp` looks for `myapp.bolt.json`, located as described in the [locating bolt.json files](#locating-boltjson-files) section.
@@ -20,6 +21,7 @@ bolt make <target|target.bolt.json> [--install] [--force-install]
 - The bolt package is named `<id>+<version>.bolt`, where [id](https://github.com/rdkcentral/oci-package-spec/blob/main/metadata.md#id) and
 [version](https://github.com/rdkcentral/oci-package-spec/blob/main/metadata.md#version) are extracted from the package config file.
 - The `version` and dependency versions may be set to `"auto"` to derive them from git. See [Automatic Versioning](#automatic-versioning).
+- For bitbake targets, dependency versions may also be ranges, such as `^1.2.3` or `~1.2.3`. See [Dependency handling](#dependency-handling).
 - When the `bolt.json` file names a guarantees file, the file is checked against the package and embedded in it. A development build is also checked against the release it is based on. See [Compatibility Guarantees](compatibility.md).
 - A package may contain only files, directories and symlinks. Special files, such as FIFOs, sockets or device files, cannot be delivered inside a package.
 
@@ -33,6 +35,7 @@ bolt make <target|target.bolt.json> [--install] [--force-install]
 | --sbom\[=MODE\]         | Generates a SPDX SBOM during the bitbake build. `MODE` is one of `full` (default when no value is given), `with-gpl-sources`, or `optimized`. See [SBOM Generation](#sbom-generation). Only valid for [`bitbake`](#bitbake) targets; using it with a [`direct`](#direct) target causes `bolt make` to fail. |
 | --no-sstate             | Passes `--no-setscene` to `bitbake`, disabling sstate cache restoration so every task is re-executed. Only valid for [`bitbake`](#bitbake) targets; using it with a [`direct`](#direct) target causes `bolt make` to fail. |
 | --release               | Fails the build when the repository is not in a release state or when any dependency package is not a release version. See [Release Builds](#release-builds). |
+| --no-range-dependency-check | Skips the range dependency check. It applies only to [`bitbake`](#bitbake) targets. See [The Range Dependency Check](compatibility.md#the-range-dependency-check). |
 | --key=\<key.pem\>       | Signs the package using the specified RSA private key (PEM format). Produces a [cosign-compatible](https://github.com/rdkcentral/oci-package-spec/blob/main/format.md#signature-manifest) signature manifest inside the bolt package. |
 | --cert=\<cert.pem\>     | Stores the given certificate together with the signature. The certificate must match the private key. Requires `--key`. |
 
@@ -50,7 +53,7 @@ Required properties:
 - Exactly one build instruction property: [`direct`](#direct) or [`bitbake`](#bitbake).
 
 Optional properties:
-- [`compatibility`](#compatibility) - enables the compatibility check.
+- [`compatibility`](#compatibility) - enables the compatibility check, and lists the paths a consumer overrides.
 
 Example:
 ```
@@ -153,6 +156,8 @@ The `direct` property supports two modes:
 - The guarantees file is embedded in the package. After the package is built, the file is checked
   against it. A development build is also compared with the release it is based on, taken from the
   [local package store](#local-package-store). A package that fails is removed.
+- `overrides` is optional. It lists the paths of dependencies chosen from a range that the
+  package changes, and the paths it adds under their `unstable` entries. See [The Range Dependency Check](compatibility.md#the-range-dependency-check).
 - See [Compatibility Guarantees](compatibility.md) for the file format and the rules.
 
 ## Automatic Versioning
@@ -291,6 +296,13 @@ If the package config declares [dependencies](https://github.com/rdkcentral/oci-
 they must be available in the [local package store](#local-package-store).
 The tool uses these dependencies to eliminate redundant artifacts from the root filesystem (e.g. the OCI image contents).
 Missing dependencies cause `bolt make` to fail.
+
+For bitbake targets, a dependency version may be exact, such as `1.2.3` or `1.0.0-r0`, or a
+range, such as `^1.2.3` or `~1.2.3`. Other npm ranges make `bolt make` fail. A dependency id and
+version become part of a file name, so they may not contain `/`. For a range, the build uses the
+version the range names, `1.2.3`. Every package that requires the same dependency must name the
+same version. A dependency chosen from a range must embed compatibility guarantees, and the
+package is checked against it. See [Range Dependencies](compatibility.md#range-dependencies).
 
 ## Local Package Store
 

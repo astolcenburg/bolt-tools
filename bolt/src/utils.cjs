@@ -178,6 +178,10 @@ function isUnder(path, directory) {
   return path === directory || path.startsWith(directory + '/');
 }
 
+function getPathSegments(path) {
+  return path.split('/').filter(segment => segment !== '' && segment !== '.');
+}
+
 function throwIfAny(messages, title, noun, hint = '') {
   if (messages.length) {
     throw new Error(
@@ -202,4 +206,5 @@ exports.removeUnder = removeUnder;
 exports.resolveUnder = resolveUnder;
 exports.touchUnder = touchUnder;
 exports.isUnder = isUnder;
+exports.getPathSegments = getPathSegments;
 exports.throwIfAny = throwIfAny;

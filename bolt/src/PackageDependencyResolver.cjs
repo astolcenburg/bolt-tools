@@ -18,11 +18,44 @@
 */
 
 const { PackageConfig } = require('./PackageConfig.cjs');
+const { Dependencies } = require('./Dependencies.cjs');
+const { Version } = require('./Version.cjs');
+
+const UNSUPPORTED_VERSION_RE = /^$|[\s<>=|*/]/;
+
+function isRange(requirement) {
+  return /^[\^~]/.test(requirement);
+}
+
+function getVersionNamedBy(requirement) {
+  return isRange(requirement) ? requirement.slice(1) : requirement;
+}
+
+function validateId(pkg, id) {
+  if (id === '' || id.includes('/')) {
+    throw new Error(`${pkg.getFullName()}: dependency ${JSON.stringify(id)} has an invalid id. ` +
+      'The id becomes part of a file name, so it may not be empty or contain "/".');
+  }
+}
+
+function validateRequirement(pkg, id, requirement) {
+  const prefix = `${pkg.getFullName()}: dependency ${JSON.stringify(id)} ` +
+    `has the version ${JSON.stringify(requirement)}`;
+  if (typeof requirement !== 'string' || UNSUPPORTED_VERSION_RE.test(requirement)) {
+    throw new Error(`${prefix}, which bolt does not support. ` +
+      'Use an exact version such as 1.2.3, or a range such as ^1.2.3 or ~1.2.3.');
+  }
+  if (isRange(requirement) && !Version.parse(getVersionNamedBy(requirement))) {
+    throw new Error(`${prefix}, which is a range that does not name a version of three numbers. ` +
+      'Use a range such as ^1.2.3 or ~1.2.3.');
+  }
+}
 
 class PackageDependencyResolver {
   static getDependencies(basePackageFullName, packageProvider) {
     const packages = [];
     const pkgs = new Map();
+    const rangeDependencyIds = new Set();
 
     function gatherPackages(fullName) {
       const pkg = packageProvider.getPackage(fullName);
@@ -41,8 +74,13 @@ class PackageDependencyResolver {
           const dependencies = pkg.getDependencies();
 
           for (const dependency in dependencies) {
-            const depPkgName = PackageConfig.makeFullName(dependency, dependencies[dependency]);
-            gatherPackages(depPkgName);
+            const requirement = dependencies[dependency];
+            validateId(pkg, dependency);
+            validateRequirement(pkg, dependency, requirement);
+            if (isRange(requirement)) {
+              rangeDependencyIds.add(dependency);
+            }
+            gatherPackages(PackageConfig.makeFullName(dependency, getVersionNamedBy(requirement)));
           }
 
           packages.push(pkg);
@@ -58,7 +96,7 @@ class PackageDependencyResolver {
 
     gatherPackages(basePackageFullName);
 
-    return packages;
+    return new Dependencies(packages.slice(0, -1), rangeDependencyIds);
   }
 }
 

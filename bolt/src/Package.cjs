@@ -26,6 +26,7 @@ const config = require('./config.cjs');
 const path = require('node:path');
 
 const PACKAGE_FILE_EXTENSION = ".bolt";
+const LAYER_UMASK = 0o022;
 
 class Package {
   static fromPath(path, workDir) {
@@ -122,18 +123,23 @@ class Package {
 
   static extractLayer(layerPath, mediaType, outDir) {
     const prefix = config.CONTENT_LAYER_MEDIA_TYPE_PREFIX;
-    mkdirSync(outDir, { recursive: true });
+    const umask = process.umask(LAYER_UMASK);
+    try {
+      mkdirSync(outDir, { recursive: true });
 
-    if (mediaType.startsWith(`${prefix}erofs`)) {
-      execv('fsck.erofs', ['--preserve-perms', layerPath, `--extract=${outDir}`]);
-    } else if (mediaType === `${prefix}tar`) {
-      execv('tar', ['xpf', layerPath, '-C', outDir]);
-    } else if (mediaType === `${prefix}tar+gzip`) {
-      execv('tar', ['xpzf', layerPath, '-C', outDir]);
-    } else if (mediaType === `${prefix}zip`) {
-      execv('unzip', ['-K', '-o', '-q', layerPath, '-d', outDir]);
-    } else {
-      throw new Error(`Not supported layer type: ${mediaType}`);
+      if (mediaType.startsWith(`${prefix}erofs`)) {
+        execv('fsck.erofs', ['--preserve-perms', layerPath, `--extract=${outDir}`]);
+      } else if (mediaType === `${prefix}tar`) {
+        execv('tar', ['xpf', layerPath, '-C', outDir]);
+      } else if (mediaType === `${prefix}tar+gzip`) {
+        execv('tar', ['xpzf', layerPath, '-C', outDir]);
+      } else if (mediaType === `${prefix}zip`) {
+        execv('unzip', ['-K', '-o', '-q', layerPath, '-d', outDir]);
+      } else {
+        throw new Error(`Not supported layer type: ${mediaType}`);
+      }
+    } finally {
+      process.umask(umask);
     }
   }
 
@@ -353,6 +359,10 @@ class Package {
         'must be a regular file, and no part of its path may be a symlink');
     }
     return guaranteesPath;
+  }
+
+  hasGuarantees() {
+    return Boolean(this.getGuaranteesPath());
   }
 
   getGuarantees() {

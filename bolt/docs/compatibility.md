@@ -10,6 +10,11 @@ The check follows [semver](https://semver.org). Patch and minor releases must ke
 A release that starts a new range (a new major version, or a new minor version of a `0.x`
 package) may change anything.
 
+The promises also let a package depend on a range of versions, such as `^0.6.0`, instead of one
+exact version. Such a package is a consumer of its dependency. `bolt make` then checks the
+consumer against what the dependency promises. See [Range Dependencies](#range-dependencies)
+and [The Range Dependency Check](#the-range-dependency-check).
+
 ## Enabling the Check
 
 Name the guarantees file in the `compatibility` section of the `bolt.json` file:
@@ -29,6 +34,8 @@ Name the guarantees file in the `compatibility` section of the `bolt.json` file:
 - `guarantees` is the path of the guarantees file, relative to the `bolt.json` file. Naming it
   enables the check. Without it, `bolt make` does not check the package and does not embed a
   guarantees file.
+- `overrides` lists the paths of dependencies that a consumer changes. See
+  [Overrides](#overrides). It does not require `guarantees`.
 
 The guarantees file is conventionally named `<target>.guarantees.json`.
 
@@ -196,3 +203,111 @@ directory is listed because it was removed, added or replaced, the paths under i
 
 When no comparison runs, `bolt make` says why, for example
 `Compatibility check skipped: 2.0.0 starts a new range after 1.3.2.`
+
+## Range Dependencies
+
+A dependency in the package config may name one exact version or a range:
+
+| Value    | Accepted versions | Meaning |
+|----------|-------------------|---------|
+| `1.2.3`  | `1.2.3` | exact version |
+| `^1.2.3` | `>=1.2.3 <2.0.0` | caret range: the leftmost non-zero component is fixed |
+| `^0.3.1` | `>=0.3.1 <0.4.0` | |
+| `^0.0.3` | `>=0.0.3 <0.0.4` | |
+| `~1.2.3` | `>=1.2.3 <1.3.0` | tilde range: patch releases only |
+| `~0.3.1` | `>=0.3.1 <0.4.0` | the same as `^0.3.1` |
+
+The ranges follow [npm](https://docs.npmjs.com/cli/configuring-npm/package-json#dependencies).
+Only `^` and `~` are supported. Other npm ranges make `bolt make` fail. The version a range names
+must be three numbers, such as `1.2.3`.
+
+A tilde range keeps out minor releases, which may add new paths. It does not give more promises
+than a caret range from the same version.
+
+### Which Version Is Used
+
+`bolt make` builds against the version that a range names, not the highest version in the
+[local package store](local-package-store.md). For `^0.6.0`, it uses `0.6.0`. A range is a
+promise to run with later versions, and the build is checked so that the promise holds.
+
+Every package of the dependency graph that requires the same dependency must name the same
+version. So `^0.6.0` and `0.6.0` work together, but `^0.6.0` and `^0.6.1` fail the build.
+
+A dependency is chosen from a range when any package of the graph, the package being built
+included, names it with a range.
+
+### Requirements
+
+- A dependency chosen from a range must embed a guarantees file. A release built without one can
+  only be named by an exact version. `--no-range-dependency-check` does not lift this requirement.
+- `--release` also requires every dependency to be a release version, as for exact versions.
+
+## The Range Dependency Check
+
+When a dependency is chosen from a range, `bolt make` checks the package against that
+dependency. The check runs after the image is built and the [`bitbake.exclude`](make.md#exclude)
+paths are removed from it, before the package is created.
+
+The app image is compared with the dependency layers, merged in layer order. Each path of a
+dependency layer has a provider, the topmost package that provides it. The rules apply only to
+paths provided by a dependency chosen from a range. A dependency that every package names with an
+exact version gets no rules.
+
+Two rules apply:
+- A path of a dependency layer that differs in the app image must be declared in `overrides`.
+- A path that the app image adds may not be `unstable` in a dependency chosen from a range,
+  unless it is declared in `overrides`.
+
+A path of a dependency layer that is missing from the app image is not reported. A layer cannot
+remove files, so the path stays on the device.
+
+A path differs when its type, mode, symlink target, size or content differs. Owner, extended
+attributes and modification times are not compared. An added directory is reported once, not with
+everything under it.
+
+A layer may hold a file without the directories above it. `bolt make` gives those directories
+mode 0755, as an erofs image does, whatever the umask.
+
+An added path is checked against the guarantees file that the dependency embeds. A patch release
+may add paths under its `unstable` entries, so a later release could ship the same path. A minor
+release may add paths anywhere, so a caret range still carries some of this risk.
+
+### Overrides
+
+A consumer declares the paths it changes, and the paths it adds under `unstable` entries of a
+dependency, in the `compatibility` section of its `bolt.json` file:
+
+```
+  "compatibility": {
+    "overrides": ["etc/myapp.conf"]
+  }
+```
+
+Entries have the syntax of the [guarantees file](#entries).
+
+When a later release of a dependency ships a path that the app image also has, the consumer's build
+fails once its range names that release, if the two files differ. The consumer then declares the
+path in `overrides`, or renames its file.
+
+### Paths Bolt Handles Itself
+
+- `etc/ld.so.cache` is a built-in override. The image build generates it for each image, so
+  every app image has its own version. It needs no declaration.
+- `usr/share/common-licenses` is outside the check. `bolt make` merges it on its own, and every
+  package adds its licenses there.
+- `usr/share/bolt`, where packages embed their guarantees file, is outside the check.
+- `usr` and `usr/share` are never reported as added. A dependency chosen from a range always has
+  them, because its guarantees file is under them.
+
+### Results
+
+When the check fails, `bolt make` lists every violation and fails before the package is created.
+
+`--no-range-dependency-check` skips the range dependency check. The package does not record it.
+
+## Limits
+
+- [`bolt run`](run.md) does not support range dependencies yet. It looks for a package named by
+  the exact value, so a package with a range dependency cannot be run yet.
+- A [`direct`](make.md#direct) target does not resolve its dependencies, so the rules for ranges
+  and the range dependency check do not apply to it.

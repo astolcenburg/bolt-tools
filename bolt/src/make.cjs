@@ -19,8 +19,7 @@
 
 const { statSync, rmSync, readFileSync, mkdirSync, readdirSync, writeFileSync, realpathSync } = require('node:fs');
 const { dirname, basename, isAbsolute } = require('node:path');
-const { assert } = require('node:console');
-const { exec, execv, makeWorkDir, removeWorkDir, linkOrCopySync } = require('./utils.cjs');
+const { exec, execv, makeWorkDir, removeWorkDir, linkOrCopySync, getPathSegments } = require('./utils.cjs');
 const { pack } = require('./pack.cjs');
 const { commonOptions } = require('./commonOptions.cjs');
 const { extract } = require('./extract.cjs');
@@ -32,6 +31,7 @@ const { PackageDependencyResolver } = require('./PackageDependencyResolver.cjs')
 const { PackageConfig } = require('./PackageConfig.cjs');
 const { PackageConfigBuilder } = require('./PackageConfigBuilder.cjs');
 const { BackwardCompatibilityCheck } = require('./BackwardCompatibilityCheck.cjs');
+const { RangeDependencyCheck } = require('./RangeDependencyCheck.cjs');
 
 class PackageProvider {
   constructor(packageStore, configStore) {
@@ -133,7 +133,7 @@ function validateExclude(exclude) {
     throw new Error(`bitbake.exclude must be an array of rootfs-relative paths`);
   }
   for (const path of exclude) {
-    const segments = typeof path === 'string' ? path.split('/').filter((segment) => segment !== '' && segment !== '.') : [];
+    const segments = typeof path === 'string' ? getPathSegments(path) : [];
     if (segments.length === 0 || segments.includes('..') || isAbsolute(path)) {
       throw new Error(`Invalid bitbake.exclude entry: ${JSON.stringify(path)} (must be a relative path inside the rootfs)`);
     }
@@ -149,6 +149,7 @@ async function makeCommand(packageAlias, workDir, options) {
   packageConfigBuilder.resolveAutoValues(packageConfigStore.getPath());
   packageConfigBuilder.updateVersionNameIfNotSpecified(packageConfigStore.getPath());
   const guarantees = packageBoltConfig.getGuarantees();
+  const overrides = packageBoltConfig.getOverrides();
   const baseline = guarantees ? packageConfigBuilder.findBaseline(packageConfigStore.getPath()) : {};
 
   const searchedStoreDirs = [];
@@ -194,13 +195,13 @@ async function makeCommand(packageAlias, workDir, options) {
     const packageLayerArchive = `${workDir}/${packageConfig.getFullName()}-layer.tgz`;
     const exclude = packageBoltConfig.getBitbakeExclude();
     validateExclude(exclude);
-    const packages = PackageDependencyResolver.getDependencies(
+    const dependencies = PackageDependencyResolver.getDependencies(
       packageConfig.getFullName(),
       new PackageProvider(packageStore, packageConfigStore)
     );
-    const last = packages.pop();
+    const packages = dependencies.getPackages();
 
-    assert(last.getFullName() === packageConfig.getFullName());
+    dependencies.assertRangeDependenciesHaveGuarantees();
 
     if (options.release) {
       for (const pkg of packages) {
@@ -221,6 +222,11 @@ async function makeCommand(packageAlias, workDir, options) {
       const packageRootfsArchive = contentFile;
       mkdirSync(packageRootfsDir, { recursive: true });
       execv('tar', ['xpf', packageRootfsArchive, '-C', packageRootfsDir]);
+      PackageBuilder.removeExcluded(packageRootfsDir, exclude);
+
+      if (dependencies.hasRangeDependencies() && !options.noRangeDependencyCheck) {
+        new RangeDependencyCheck(dependencies, overrides).run(packageRootfsDir);
+      }
 
       const packageBuilder = new PackageBuilder(`${workDir}/${packageConfig.getFullName()}`);
 
@@ -234,7 +240,7 @@ async function makeCommand(packageAlias, workDir, options) {
         packageBuilder.merge(pkg.getLayerDir());
       }
 
-      packageBuilder.merge(packageRootfsDir, ['usr/share/common-licenses'], exclude);
+      packageBuilder.merge(packageRootfsDir, ['usr/share/common-licenses']);
       packageBuilder.finish(packageLayerArchive);
       contentFile = packageLayerArchive;
     }
@@ -379,6 +385,10 @@ exports.makeOptions = {
 
   release(params, result) {
     return (result.release = (params.options.release === ''));
+  },
+
+  "no-range-dependency-check"(params, result) {
+    return (result.noRangeDependencyCheck = (params.options["no-range-dependency-check"] === ''));
   },
 
   "force-install"(params, result) {

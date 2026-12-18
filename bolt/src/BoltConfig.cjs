@@ -19,8 +19,9 @@
 
 const { resolve, isAbsolute, dirname } = require('node:path');
 const { Guarantees } = require('./Guarantees.cjs');
+const { PathEntry } = require('./PathEntry.cjs');
 
-const COMPATIBILITY_KEYS = ['guarantees'];
+const COMPATIBILITY_KEYS = ['guarantees', 'overrides'];
 
 class BoltConfig {
   static validateCompatibility(compatibility) {
@@ -36,6 +37,9 @@ class BoltConfig {
     if (guarantees !== undefined && (typeof guarantees !== 'string' || isAbsolute(guarantees))) {
       throw new Error('"compatibility.guarantees" must be the path of the guarantees file, ' +
         `relative to the bolt.json file: ${JSON.stringify(guarantees)}`);
+    }
+    if (compatibility.overrides !== undefined && !Array.isArray(compatibility.overrides)) {
+      throw new Error('"compatibility.overrides" must be an array of paths');
     }
     return compatibility;
   }
@@ -91,6 +95,11 @@ class BoltConfig {
       throw new Error(`Compatibility guarantees file not found, or not a file: ${path} ("compatibility.guarantees")`);
     }
     return guarantees;
+  }
+
+  getOverrides() {
+    return (this.getCompatibility().overrides ?? [])
+      .map(text => new PathEntry(text, 'The "compatibility" section of the bolt config: "overrides"'));
   }
 }
 

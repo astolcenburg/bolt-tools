@@ -37,7 +37,7 @@ function getPathText(bytes) {
 }
 
 class FileNode {
-  static fromDisk(absolutePath, path) {
+  static fromDisk(absolutePath, path, allowSpecialFiles) {
     const stat = lstatSync(absolutePath);
     const mode = stat.mode & MODE_MASK;
     if (stat.isSymbolicLink()) {
@@ -49,6 +49,9 @@ class FileNode {
     }
     if (stat.isFile()) {
       return new FileNode('file', mode, { size: stat.size, absolutePath });
+    }
+    if (allowSpecialFiles) {
+      return new FileNode('special', mode);
     }
     throw new Error(`Special files are not supported: ${FileTree.getText(path)}`);
   }
@@ -110,15 +113,16 @@ class FileTree {
     return path.split('/').map(name => getPathText(Buffer.from(name, 'latin1'))).join('/');
   }
 
-  static read(rootDir) {
-    const tree = new FileTree();
+  static read(rootDir, options = {}) {
+    const tree = new FileTree(options);
     tree.readDirectory(Buffer.from(rootDir), '');
     tree.removeBoltDirectory();
     return tree;
   }
 
-  constructor() {
+  constructor({ allowSpecialFiles = false } = {}) {
     this.nodes = new Map();
+    this.allowSpecialFiles = allowSpecialFiles;
   }
 
   readDirectory(directory, relative, reachable = true) {
@@ -138,11 +142,11 @@ class FileTree {
           throw new Error(`Two file names read as the same path: ${FileTree.getText(path)}`);
         }
         names.add(text);
-        const node = FileNode.fromDisk(absolutePath, path);
+        const node = FileNode.fromDisk(absolutePath, path, this.allowSpecialFiles);
         if (node.type === 'file' && !(reachableInside && (node.mode & OWNER_READ))) {
           node.readHash();
         }
-        this.nodes.set(path, node);
+        this.add(path, node);
         if (node.isDirectory()) {
           this.readDirectory(absolutePath, path, reachableInside);
         }
@@ -165,6 +169,10 @@ class FileTree {
         this.nodes.delete(parent);
       }
     }
+  }
+
+  add(path, node) {
+    this.nodes.set(path, node);
   }
 
   get(path) {
