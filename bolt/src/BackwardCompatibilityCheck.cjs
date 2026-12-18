@@ -39,14 +39,23 @@ function getForbiddenMutableChange(baselineNode, newNode) {
   return null;
 }
 
+function formatHint(action, version, step) {
+  const bump = version ? `: bump the version to ${version}` : '';
+  return `If the change is intended, ${action}${bump}${step ? ` and ${step}` : ''}.`;
+}
+
 class BackwardCompatibilityCheck {
-  constructor(baselinePkg, newPkg) {
+  constructor(baselinePkg, newPkg, { releaseType, baselineGiven = false } = {}) {
     this.baselinePkg = baselinePkg;
     this.newPkg = newPkg;
+    this.releaseType = releaseType;
+    this.baselineGiven = baselineGiven;
     this.baselineGuarantees = baselinePkg.getGuarantees();
     this.newGuarantees = newPkg.getGuarantees();
     this.newVersion = Version.parse(newPkg.getVersion());
-    this.isPatchRelease = this.newVersion.patch > 0 || newPkg.getVersion() === baselinePkg.getVersion();
+    this.isPatchRelease = releaseType
+      ? releaseType === 'patch'
+      : !this.newVersion || this.newVersion.patch > 0 || newPkg.getVersion() === baselinePkg.getVersion();
   }
 
   run() {
@@ -66,10 +75,13 @@ class BackwardCompatibilityCheck {
   }
 
   getHint(breaking) {
-    if (breaking || this.newVersion.major === 0) {
-      return `If the change is intended, start a new range: bump the version to ${this.newVersion.getNextBreakingVersion()}.`;
+    if (breaking || this.newVersion?.major === 0) {
+      const options = this.releaseType ? '--baseline and --baseline-type' : '--baseline';
+      return formatHint('start a new range', this.newVersion?.getNextBreakingVersion(),
+        this.baselineGiven && `build it without ${options}`);
     }
-    return `If the change is intended, make a minor release: bump the version to ${this.newVersion.getNextMinorVersion()}.`;
+    return formatHint('make a minor release', this.newVersion?.getNextMinorVersion(),
+      (this.releaseType || !this.newVersion) && 'build it with --baseline-type=minor');
   }
 
   getGuaranteesFileViolations() {

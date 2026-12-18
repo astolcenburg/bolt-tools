@@ -135,7 +135,7 @@ tag is `1.3.2`:
 | `1.3.3`, the next patch | `1.3.2` |
 | `1.4.0`, the next minor | `1.3.0`, the previous minor release |
 | `2.0.0`, the next major | none: the release starts a new range |
-| anything else, such as `1.3.5` | an error: the version is not a valid successor |
+| any other three numbers, such as `1.3.5` | an error: the version is not a valid successor |
 
 With `"version": "auto"`, the version is the last tag, so the build is compared with the last
 release. On a `release/<version>` branch, `"auto"` takes the version from the branch name instead
@@ -146,8 +146,17 @@ release. In a `0.x` package, the next minor starts a new range: after `0.6.2`, a
 has no baseline.
 
 A development build with the same version as the last release counts as a patch release, the
-strictest reading. Without a release tag, or with a tag that is not three numbers, nothing is
-compared.
+strictest reading. Without a release tag, or when the tag or the version is not three numbers,
+nothing is compared.
+
+`--baseline=<version>` names the baseline instead of the last tag. `bolt make` takes that release
+from the local package store, as above. Release builds are still not compared. Use it when the
+tags do not tell the baseline, for example when the versions do not have three numbers.
+
+`--baseline-type=patch` or `--baseline-type=minor` says which [rules](#the-rules) apply: those of
+a patch release or those of a minor release. Without it, a build is a patch release when its
+version does not have three numbers, when its last number is not 0, or when it has the version of
+its baseline. Otherwise it is a minor release.
 
 ## The Rules
 
@@ -196,7 +205,9 @@ to start a new range.
 When a check fails, `bolt make` lists every problem, removes the package it built, and fails. Only
 packages that pass are left behind. In case the change is intended, the error suggests the lowest
 version that allows it. That is the next minor version when the change only breaks the rules for
-patch releases. Otherwise it is the version that starts a new range.
+patch releases. Otherwise it is the version that starts a new range. When the version does not
+have three numbers, the error names only the kind of release. When `--baseline` or
+`--baseline-type` would keep the next build from passing, the error also says how to change them.
 
 A problem that repeats in a whole subtree is listed once, at the top of the subtree. When a
 directory is listed because it was removed, added or replaced, the paths under it are not listed.
@@ -218,8 +229,9 @@ A dependency in the package config may name one exact version or a range:
 | `~0.3.1` | `>=0.3.1 <0.4.0` | the same as `^0.3.1` |
 
 The ranges follow [npm](https://docs.npmjs.com/cli/configuring-npm/package-json#dependencies).
-Only `^` and `~` are supported. Other npm ranges make `bolt make` fail. The version a range names
-must be three numbers, such as `1.2.3`.
+Only `^` and `~` are supported. Other npm ranges make `bolt make` fail. When the versions of a
+dependency do not have three numbers, its releases are checked only when they are built with
+`--baseline` (see [The Baseline](#the-baseline)).
 
 A tilde range keeps out minor releases, which may add new paths. It does not give more promises
 than a caret range from the same version.

@@ -36,6 +36,7 @@ Usage:
   bolt make <target|target.bolt.json> [--install] [--force-install]
                                        [--sbom[=full|with-gpl-sources|optimized]] [--no-sstate]
                                        [--release] [--no-range-dependency-check]
+                                       [--baseline=<version> [--baseline-type=patch|minor]]
                                        [--key=<key.pem>] [--cert=<cert.pem>]
       Build a bolt package using <target>.bolt.json, or the given .bolt.json file
       When the .bolt.json file names a compatibility guarantees file, the file is checked against
@@ -64,6 +65,12 @@ Usage:
                           is not a release package version
       --no-range-dependency-check
                           Skip the range dependency check (bitbake targets only)
+      --baseline=<version>
+                          Compare a development build with this release from the Local Package
+                          Store, instead of the release found from the last git tag
+      --baseline-type=patch|minor
+                          Check the package as a patch or a minor release of the baseline.
+                          Defaults to patch when the version does not have three numbers
       --key=<key.pem>     Sign the package using the given private key (PEM format)
       --cert=<cert.pem>   Store the given certificate together with the signature (requires --key)
 

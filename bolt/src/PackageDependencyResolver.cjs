@@ -19,7 +19,6 @@
 
 const { PackageConfig } = require('./PackageConfig.cjs');
 const { Dependencies } = require('./Dependencies.cjs');
-const { Version } = require('./Version.cjs');
 
 const UNSUPPORTED_VERSION_RE = /^$|[\s<>=|*/]/;
 
@@ -41,13 +40,9 @@ function validateId(pkg, id) {
 function validateRequirement(pkg, id, requirement) {
   const prefix = `${pkg.getFullName()}: dependency ${JSON.stringify(id)} ` +
     `has the version ${JSON.stringify(requirement)}`;
-  if (typeof requirement !== 'string' || UNSUPPORTED_VERSION_RE.test(requirement)) {
+  if (typeof requirement !== 'string' || UNSUPPORTED_VERSION_RE.test(getVersionNamedBy(requirement))) {
     throw new Error(`${prefix}, which bolt does not support. ` +
       'Use an exact version such as 1.2.3, or a range such as ^1.2.3 or ~1.2.3.');
-  }
-  if (isRange(requirement) && !Version.parse(getVersionNamedBy(requirement))) {
-    throw new Error(`${prefix}, which is a range that does not name a version of three numbers. ` +
-      'Use a range such as ^1.2.3 or ~1.2.3.');
   }
 }
 

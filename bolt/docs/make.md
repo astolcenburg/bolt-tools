@@ -11,6 +11,7 @@ by using instructions defined in `bolt.json` configuration files.
 bolt make <target|target.bolt.json> [--install] [--force-install]
                                      [--sbom[=full|with-gpl-sources|optimized]] [--no-sstate]
                                      [--release] [--no-range-dependency-check]
+                                     [--baseline=<version> [--baseline-type=patch|minor]]
                                      [--key=<key.pem>] [--cert=<cert.pem>]
 ```
 
@@ -36,6 +37,8 @@ bolt make <target|target.bolt.json> [--install] [--force-install]
 | --no-sstate             | Passes `--no-setscene` to `bitbake`, disabling sstate cache restoration so every task is re-executed. Only valid for [`bitbake`](#bitbake) targets; using it with a [`direct`](#direct) target causes `bolt make` to fail. |
 | --release               | Fails the build when the repository is not in a release state or when any dependency package is not a release version. See [Release Builds](#release-builds). |
 | --no-range-dependency-check | Skips the range dependency check. It applies only to [`bitbake`](#bitbake) targets. See [The Range Dependency Check](compatibility.md#the-range-dependency-check). |
+| --baseline=\<version\> | Compares a development build with this release from the [local package store](#local-package-store), instead of the release found from the last git tag. Requires a guarantees file. See [The Baseline](compatibility.md#the-baseline). |
+| --baseline-type=patch\|minor | Checks the package as a patch or a minor release of the baseline. Defaults to patch when the version does not have three numbers. Otherwise the versions decide. Requires `--baseline`. |
 | --key=\<key.pem\>       | Signs the package using the specified RSA private key (PEM format). Produces a [cosign-compatible](https://github.com/rdkcentral/oci-package-spec/blob/main/format.md#signature-manifest) signature manifest inside the bolt package. |
 | --cert=\<cert.pem\>     | Stores the given certificate together with the signature. The certificate must match the private key. Requires `--key`. |
 

@@ -145,14 +145,20 @@ class PackageConfigBuilder {
     return this;
   }
 
-  findBaseline(repoPath) {
+  findBaseline(repoPath, baselineVersion) {
     if (this.versionName === this.data.version) {
       return { reason: 'the repository is in a release state' };
+    }
+    if (baselineVersion) {
+      return { version: baselineVersion };
     }
     const tag = PackageConfigBuilder.getLastTag(repoPath);
     const lastRelease = Version.parse(tag);
     if (!lastRelease) {
       return { reason: tag ? `the last tag ${tag} does not follow semver` : 'no tag found' };
+    }
+    if (!Version.parse(this.data.version)) {
+      return { reason: `the version ${this.data.version} does not have three numbers` };
     }
     const version = lastRelease.getBaselineVersionFor(this.data.version);
     return version ? { version } : { reason: `${this.data.version} starts a new range after ${tag}` };

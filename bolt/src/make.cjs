@@ -150,7 +150,10 @@ async function makeCommand(packageAlias, workDir, options) {
   packageConfigBuilder.updateVersionNameIfNotSpecified(packageConfigStore.getPath());
   const guarantees = packageBoltConfig.getGuarantees();
   const overrides = packageBoltConfig.getOverrides();
-  const baseline = guarantees ? packageConfigBuilder.findBaseline(packageConfigStore.getPath()) : {};
+  if (options.baseline && !guarantees) {
+    throw new Error('--baseline requires a guarantees file, named in the compatibility section of the .bolt.json file');
+  }
+  const baseline = guarantees ? packageConfigBuilder.findBaseline(packageConfigStore.getPath(), options.baseline) : {};
 
   const searchedStoreDirs = [];
   const packageStore = PackageStore.find(workDir, searchedStoreDirs);
@@ -321,7 +324,10 @@ async function makeCommand(packageAlias, workDir, options) {
         builtPkg.validateGuarantees();
         console.log(`Guarantees check passed: the guarantees file fits ${builtPkg.getDisplayName()}.`);
         if (baselinePkg) {
-          new BackwardCompatibilityCheck(baselinePkg, builtPkg).run();
+          new BackwardCompatibilityCheck(baselinePkg, builtPkg, {
+            releaseType: options.baselineType,
+            baselineGiven: Boolean(options.baseline),
+          }).run();
         } else {
           console.log(`Compatibility check skipped: ${baseline.reason}.`);
         }
@@ -385,6 +391,20 @@ exports.makeOptions = {
 
   release(params, result) {
     return (result.release = (params.options.release === ''));
+  },
+
+  baseline(params, result) {
+    result.baseline = params.options.baseline;
+    return Boolean(result.baseline) && !result.baseline.includes('/');
+  },
+
+  "baseline-type"(params, result) {
+    if (params.options.baseline === undefined) {
+      console.error('Error: --baseline-type requires --baseline');
+      return false;
+    }
+    result.baselineType = params.options["baseline-type"];
+    return result.baselineType === 'patch' || result.baselineType === 'minor';
   },
 
   "no-range-dependency-check"(params, result) {
